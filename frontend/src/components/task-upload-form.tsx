@@ -87,6 +87,7 @@ import {
   authoringAnswerTypes,
   buildAgeSummary,
   categories,
+  computationalThinkingSkills,
   createContentBlock,
   createContentImages,
   DEFAULT_DRAG_DROP_ITEM_WIDTH_PERCENT,
@@ -189,6 +190,7 @@ type FormState = {
   year: string;
   sourceTaskCode: string;
   categories: CategoryItem[];
+  computationalThinking: string[];
   selectedAgeRanges: Record<DifficultyKey, boolean>;
   difficulties: Record<DifficultyKey, string>;
   bodyBlocks: ContentBlock[];
@@ -249,6 +251,7 @@ const createInitialState = (
     year: "",
     sourceTaskCode: "",
     categories: [],
+    computationalThinking: [],
     selectedAgeRanges: {
       "5–8": false,
       "8–10": false,
@@ -329,6 +332,7 @@ function createStateFromTask(task: StoredTask): FormState {
     year: task.year ? String(task.year) : "",
     sourceTaskCode: task.sourceTaskCode ?? "",
     categories: normalizeCategories(task.categories),
+    computationalThinking: task.computationalThinking ?? [],
     selectedAgeRanges: {
       "5–8": Boolean(task.difficulties["5–8"]),
       "8–10": Boolean(task.difficulties["8–10"]),
@@ -671,6 +675,7 @@ function buildStoredTask(
     year: state.year.trim() ? Number(state.year) : null,
     sourceTaskCode: state.sourceTaskCode.trim() || null,
     categories: state.categories,
+    computationalThinking: state.computationalThinking,
     difficulties: ageRanges.reduce<Record<DifficultyKey, string>>(
       (acc, range) => {
         acc[range] = state.selectedAgeRanges[range]
@@ -1735,6 +1740,40 @@ export function TaskUploadForm({
           {errors.length > 0 && form.categories.length === 0 && (
             <FieldError>Falta el área de contenido.</FieldError>
           )}
+        </div>
+        <div className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold">
+            Pensamiento computacional{" "}
+            <span className="font-normal text-muted-foreground">
+              (opcional)
+            </span>
+          </h3>
+          <div className="flex flex-wrap gap-1.5">
+            {computationalThinkingSkills.map((skill) => {
+              const checked = form.computationalThinking.includes(skill);
+              return (
+                <button
+                  key={skill}
+                  type="button"
+                  aria-pressed={checked}
+                  onClick={() =>
+                    setForm((current) => ({
+                      ...current,
+                      computationalThinking: checked
+                        ? current.computationalThinking.filter(
+                            (currentSkill) => currentSkill !== skill,
+                          )
+                        : [...current.computationalThinking, skill],
+                    }))
+                  }
+                  className="flex h-8 items-center gap-1.5 border-2 border-border/20 px-3 text-sm text-muted-foreground transition-colors outline-none hover:border-primary/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/60 aria-pressed:border-primary aria-pressed:bg-primary/5 aria-pressed:font-medium aria-pressed:text-foreground"
+                >
+                  {checked && <CheckIcon className="size-3.5 text-primary" />}
+                  {skill}
+                </button>
+              );
+            })}
+          </div>
         </div>
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold">

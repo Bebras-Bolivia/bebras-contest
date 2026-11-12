@@ -1917,6 +1917,7 @@ export const TaskDraftScalarFieldEnum = {
   dragDropBackground: 'dragDropBackground',
   dragDropItems: 'dragDropItems',
   explanationBlocks: 'explanationBlocks',
+  computationalThinking: 'computationalThinking',
   isPractice: 'isPractice',
   forTeachers: 'forTeachers',
   createdAt: 'createdAt',

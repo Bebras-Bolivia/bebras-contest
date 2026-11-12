@@ -542,6 +542,7 @@ function deserializeTask<
     bodyBlocks: unknown;
     challengeBlocks: unknown;
     explanationBlocks?: unknown;
+    computationalThinking?: unknown;
     answerType?: unknown;
     answerConfig?: unknown;
     answerKey?: unknown;
@@ -563,6 +564,9 @@ function deserializeTask<
     bodyBlocks: parseJsonValue<unknown[]>(task.bodyBlocks, []),
     challengeBlocks: parseJsonValue<unknown[]>(task.challengeBlocks, []),
     explanationBlocks: parseJsonValue<unknown[]>(task.explanationBlocks, []),
+    computationalThinking: parseComputationalThinking(
+      task.computationalThinking,
+    ),
     answerType: String(task.answerType ?? "multiple_choice"),
     answerConfig: parseJsonValue<Record<string, unknown>>(
       task.answerConfig,
@@ -685,7 +689,23 @@ const TASK_CATEGORIES = [
   "Interacción, sistemas y sociedad",
 ];
 
-const TASK_AGE_RANGES: string[] = BEBRAS_CATEGORIES.map(
+const COMPUTATIONAL_THINKING_SKILLS = [
+  "Abstracción",
+  "Pensamiento algorítmico",
+  "Descomposición",
+  "Evaluación",
+  "Reconocimiento de patrones",
+  "Razonamiento lógico",
+];
+
+function parseComputationalThinking(value: unknown) {
+  const list = parseJsonValue<unknown>(value, []);
+  return Array.isArray(list)
+    ? COMPUTATIONAL_THINKING_SKILLS.filter((skill) => list.includes(skill))
+    : [];
+}
+
+const TASK_AGE_RANGES: string[] =BEBRAS_CATEGORIES.map(
   (category) => category.ageRange,
 );
 
@@ -799,6 +819,9 @@ function parseTaskPayload(body: Record<string, unknown>) {
     challengeBlocks: serializeJson(body.challengeBlocks ?? []),
     ...answerFields,
     explanationBlocks: serializeJson(body.explanationBlocks ?? []),
+    computationalThinking: serializeJson(
+      parseComputationalThinking(body.computationalThinking ?? []),
+    ),
   };
   const rowBytes = Object.values(row).reduce<number>(
     (total, value) =>

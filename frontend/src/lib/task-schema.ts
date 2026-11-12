@@ -8,6 +8,15 @@ export const categories = [
   "Interacción, sistemas y sociedad",
 ] as const;
 
+export const computationalThinkingSkills = [
+  "Abstracción",
+  "Pensamiento algorítmico",
+  "Descomposición",
+  "Evaluación",
+  "Reconocimiento de patrones",
+  "Razonamiento lógico",
+] as const;
+
 export const ageRanges = [
   "5–8",
   "8–10",
@@ -145,6 +154,7 @@ export type StoredTask = {
   dragDropTargets: StoredTaskDragDropTarget[];
   dragDropSolutions?: StoredTaskDragDropSolution[];
   explanationBlocks: ContentBlock[];
+  computationalThinking?: string[];
   updatedAt: string;
   isPractice?: boolean;
   forTeachers?: boolean;
