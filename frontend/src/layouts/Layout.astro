@@ -31,8 +31,8 @@ const {
 } = Astro.props;
 const registrationRestricted = isRegistrationRestrictedPath(Astro.url.pathname);
 const practiceBack =
-  Astro.url.pathname === "/practica/categoria" ||
-  Astro.url.pathname === "/practica/tarea";
+  Astro.url.pathname.replace(/\/$/, "") === "/practica/categoria" ||
+  Astro.url.pathname.replace(/\/$/, "") === "/practica/tarea";
 
 const pageOut = {
   name: "bebras-page-out",

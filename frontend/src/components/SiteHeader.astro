@@ -57,9 +57,7 @@ const links = SITE_NAV_ITEMS.filter((item) => item.role !== "public").map(
             heading && "max-sm:hidden",
           ]}
         >
-          Bebras<span class="text-primary">
-            {" "}Bolivia</span
-          >
+          Bebras<span class="text-primary"> {" "}Bolivia</span>
         </span>
       </a>
       {
@@ -207,6 +205,13 @@ const links = SITE_NAV_ITEMS.filter((item) => item.role !== "public").map(
 </script>
 
 <script>
+  import {
+    practiceCategoryHref,
+    practiceHomeHref,
+    practiceOrigin,
+    practiceYearFromUrl,
+  } from "../lib/practice-navigation";
+
   function setPracticeBackLink() {
     const backLink = document.querySelector<HTMLAnchorElement>(
       "[data-practice-back]",
@@ -217,17 +222,17 @@ const links = SITE_NAV_ITEMS.filter((item) => item.role !== "public").map(
     }
 
     const params = new URLSearchParams(window.location.search);
-    const origin = params.get("from") === "/entrar" ? "/entrar" : "/practica";
+    const origin = practiceOrigin(params.get("from"));
+    const year = practiceYearFromUrl(new URL(window.location.href));
     const category = (params.get("nombre") ?? "").trim();
 
-    if (window.location.pathname === "/practica/tarea" && category) {
-      const categoryParams = new URLSearchParams({
-        nombre: category,
-        from: origin,
-      });
-      backLink.href = `/practica/categoria?${categoryParams.toString()}`;
+    if (
+      window.location.pathname.replace(/\/$/, "") === "/practica/tarea" &&
+      category
+    ) {
+      backLink.href = practiceCategoryHref(category, origin, year);
     } else {
-      backLink.href = origin;
+      backLink.href = practiceHomeHref(year, origin);
     }
   }
 

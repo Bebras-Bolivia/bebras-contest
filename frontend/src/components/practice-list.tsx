@@ -10,7 +10,12 @@ import {
   listPracticeTasks,
   type PracticeTaskList,
 } from "@/lib/practice-api";
-import { practiceOrigin, practiceTaskHref } from "@/lib/practice-navigation";
+import {
+  practiceOrigin,
+  practiceTaskHref,
+  practiceYearFromUrl,
+  practiceHomeHref,
+} from "@/lib/practice-navigation";
 import { CategoryLogo } from "@/components/category-logo";
 import { cn } from "@/lib/utils";
 import { surface, surfaceLink } from "@/lib/surface";
@@ -38,6 +43,11 @@ function outcomeOf(taskId: string): Outcome {
 }
 
 export function PracticeList() {
+  const [year] = useState(() =>
+    typeof window === "undefined"
+      ? null
+      : practiceYearFromUrl(new URL(window.location.href)),
+  );
   const [category] = useState(() =>
     typeof window !== "undefined"
       ? (new URLSearchParams(window.location.search).get("nombre") ?? "").trim()
@@ -49,10 +59,10 @@ export function PracticeList() {
       : "/practica",
   );
   const [instant] = useState(
-    () => category !== "" && cachedPracticeTasks(category) !== null,
+    () => category !== "" && cachedPracticeTasks(category, year) !== null,
   );
   const [data, setData] = useState<PracticeTaskList | null>(() =>
-    category ? cachedPracticeTasks(category) : null,
+    category ? cachedPracticeTasks(category, year) : null,
   );
   const [outcomes, setOutcomes] = useState(() => outcomesFor(data));
   const [failed, setFailed] = useState(false);
@@ -62,7 +72,7 @@ export function PracticeList() {
       return;
     }
     let active = true;
-    listPracticeTasks(category)
+    listPracticeTasks(category, year)
       .then((result) => {
         if (!active) return;
         setData(result);
@@ -76,7 +86,7 @@ export function PracticeList() {
     return () => {
       active = false;
     };
-  }, [category]);
+  }, [category, year]);
 
   if (!category || failed) {
     return (
@@ -101,7 +111,7 @@ export function PracticeList() {
           </button>
         )}
         <a
-          href={origin}
+          href={practiceHomeHref(year, origin)}
           className="text-sm text-primary underline underline-offset-4"
         >
           Ver todas las categorías
@@ -150,6 +160,7 @@ export function PracticeList() {
           </h1>
           <p className="text-sm text-muted-foreground">
             {data.age}
+            {year !== null && ` · ${year}`}
             {data.tasks.length > 0 &&
               ` · ${data.tasks.length} ${data.tasks.length === 1 ? "desafío" : "desafíos"}`}
             {solved > 0 && (
@@ -189,7 +200,7 @@ export function PracticeList() {
                 )}
               >
                 <a
-                  href={practiceTaskHref(task.id, data.category, origin)}
+                  href={practiceTaskHref(task.id, data.category, origin, year)}
                   className={cn(
                     surfaceLink,
                     "group flex items-center gap-4 p-3 pr-4",

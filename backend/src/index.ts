@@ -2751,6 +2751,7 @@ async function readPracticeTasks() {
       id: true,
       title: true,
       country: true,
+      year: true,
       sourceTaskCode: true,
       answerType: true,
       difficulties: true,
@@ -2765,11 +2766,21 @@ async function readPracticeTasks() {
 type PracticeRow = Awaited<ReturnType<typeof readPracticeTasks>>[number];
 
 function practiceCategoriesPayload(tasks: PracticeRow[]) {
-  return PRACTICE_CATEGORIES.map((category) => ({
-    name: category.name,
-    age: category.age,
-    count: tasks.filter((task) => taskMatchesCategory(task, category)).length,
-  })).filter((category) => category.count > 0);
+  return PRACTICE_CATEGORIES.map((category) => {
+    const matches = tasks.filter((task) => taskMatchesCategory(task, category));
+    const yearCounts: Record<string, number> = {};
+    for (const task of matches) {
+      if (task.year !== null) {
+        yearCounts[task.year] = (yearCounts[task.year] ?? 0) + 1;
+      }
+    }
+    return {
+      name: category.name,
+      age: category.age,
+      count: matches.length,
+      yearCounts,
+    };
+  }).filter((category) => category.count > 0);
 }
 
 function practiceListPayload(
@@ -2791,6 +2802,7 @@ function practiceListPayload(
         id: task.id,
         title: task.title,
         country: task.country,
+        year: task.year,
         answerType: task.answerType,
         difficulty: typeof level === "string" && level in rank ? level : null,
       };
@@ -2861,13 +2873,13 @@ async function refreshPracticeSnapshot(force = false) {
       FROM (SELECT "id", "updatedAt" FROM "TaskDraft" WHERE "isPractice" = 1 ORDER BY "id")`,
     )
     .first<{ print: string | null }>();
-  const print = blocked ? "bloqueada" : `v2|${row?.print ?? ""}`;
+  const print = blocked ? "bloqueada" : `v3|${row?.print ?? ""}`;
   const current = await store.bucket.get("practice/huella.txt");
   const previous = current ? await current.text() : "";
   if (!force && previous === print) return;
   // Solo se vuelve a escribir la tarea que cambió desde la última vez.
   const unchanged = new Set(
-    force || !previous.startsWith("v2|") ? [] : previous.slice(3).split(","),
+    force || !/^v[23]\|/.test(previous) ? [] : previous.slice(3).split(","),
   );
 
   const json = (body: unknown) => ({

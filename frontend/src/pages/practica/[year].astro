@@ -1,0 +1,14 @@
+---
+import PracticePage from "../practica.astro";
+
+export function getStaticPaths() {
+  return Array.from(
+    { length: new Date().getUTCFullYear() - 1999 },
+    (_, index) => ({
+      params: { year: String(2000 + index) },
+    }),
+  );
+}
+---
+
+<PracticePage />

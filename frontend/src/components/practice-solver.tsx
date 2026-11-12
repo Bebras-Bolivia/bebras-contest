@@ -28,6 +28,8 @@ import {
   practiceCategoryHref,
   practiceOrigin,
   practiceTaskHref,
+  practiceYearFromUrl,
+  practiceHomeHref,
 } from "@/lib/practice-navigation";
 import { cn } from "@/lib/utils";
 
@@ -43,18 +45,24 @@ export function PracticeSolver() {
       ? (new URLSearchParams(window.location.search).get("id") ?? "").trim()
       : "",
   );
-  const [{ category, origin }] = useState(() => {
+  const [{ category, origin, year }] = useState(() => {
     const params = new URLSearchParams(
       typeof window === "undefined" ? "" : window.location.search,
     );
     return {
       category: (params.get("nombre") ?? "").trim(),
       origin: practiceOrigin(params.get("from")),
+      year:
+        typeof window === "undefined"
+          ? null
+          : practiceYearFromUrl(new URL(window.location.href)),
     };
   });
-  const backHref = category ? practiceCategoryHref(category, origin) : origin;
+  const backHref = category
+    ? practiceCategoryHref(category, origin, year)
+    : practiceHomeHref(year, origin);
   const [list, setList] = useState<PracticeTaskList | null>(() =>
-    category ? cachedPracticeTasks(category) : null,
+    category ? cachedPracticeTasks(category, year) : null,
   );
   const memoryKey = `practica:${taskId}`;
   const [task, setTask] = useState<PlayTask | null>(
@@ -99,7 +107,7 @@ export function PracticeSolver() {
   useEffect(() => {
     if (!category || list) return;
     let active = true;
-    listPracticeTasks(category)
+    listPracticeTasks(category, year)
       .then((data) => {
         if (active) setList(data);
       })
@@ -107,13 +115,15 @@ export function PracticeSolver() {
     return () => {
       active = false;
     };
-  }, [category, list]);
+  }, [category, year, list]);
 
   const tasks = list?.tasks ?? [];
   const position = tasks.findIndex((item) => item.id === taskId);
   const current = position >= 0 ? tasks[position] : null;
   const next = position >= 0 ? (tasks[position + 1] ?? null) : null;
-  const nextHref = next ? practiceTaskHref(next.id, category, origin) : null;
+  const nextHref = next
+    ? practiceTaskHref(next.id, category, origin, year)
+    : null;
 
   const check = () => {
     if (!task || !answerHasResponse(task.answerType, answer)) {
@@ -171,6 +181,7 @@ export function PracticeSolver() {
       </Button>
       <span className="truncate text-sm text-muted-foreground">
         {category || "Práctica"}
+        {year !== null && ` · ${year}`}
       </span>
     </div>
   );

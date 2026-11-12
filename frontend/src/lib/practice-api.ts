@@ -7,12 +7,14 @@ export type PracticeCategory = {
   name: string;
   age: string;
   count: number;
+  yearCounts: Record<string, number>;
 };
 
 export type PracticeTaskItem = {
   id: string;
   title: string;
   country?: string | null;
+  year: number | null;
   answerType: string;
   difficulty: "easy" | "medium" | "hard" | null;
 };
@@ -60,13 +62,20 @@ function practiceFileName(name: string) {
     .toLowerCase();
 }
 
-async function published<T>(file: string, fallback: string) {
+async function published<T>(
+  file: string,
+  fallback: string,
+  valid: (value: T) => boolean = () => true,
+) {
   if (CDN_URL && !readTrialSession()) {
     try {
       const response = await fetch(`${CDN_URL}/practice/${file}`, {
         signal: AbortSignal.timeout(8000),
       });
-      if (response.ok) return (await response.json()) as T;
+      if (response.ok) {
+        const value = (await response.json()) as T;
+        if (valid(value)) return value;
+      }
     } catch {
       // Sigue con la API.
     }
@@ -82,25 +91,40 @@ export function cachedPracticeCategories() {
   return cachedCategories;
 }
 
-export function cachedPracticeTasks(category: string) {
-  return cachedTaskLists.get(category) ?? null;
+function tasksForYear(list: PracticeTaskList, year: number | null) {
+  return year === null
+    ? list
+    : { ...list, tasks: list.tasks.filter((task) => task.year === year) };
+}
+
+export function cachedPracticeTasks(
+  category: string,
+  year: number | null = null,
+) {
+  const list = cachedTaskLists.get(category);
+  return list ? tasksForYear(list, year) : null;
 }
 
 export async function listPracticeCategories() {
   cachedCategories = await published<PracticeCategory[]>(
     "categories.json",
     "/api/practice/categories",
+    (categories) => categories.every((category) => category.yearCounts != null),
   );
   return cachedCategories;
 }
 
-export async function listPracticeTasks(category: string) {
+export async function listPracticeTasks(
+  category: string,
+  year: number | null = null,
+) {
   const list = await published<PracticeTaskList>(
     `tasks/${practiceFileName(category)}.json`,
     `/api/practice/tasks?category=${encodeURIComponent(category)}`,
+    (list) => list.tasks.every((task) => Object.hasOwn(task, "year")),
   );
   cachedTaskLists.set(category, list);
-  return list;
+  return tasksForYear(list, year);
 }
 
 export function getPracticeTask(id: string) {
