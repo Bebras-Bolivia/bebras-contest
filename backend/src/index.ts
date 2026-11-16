@@ -35,6 +35,8 @@ import {
   groupCategories,
   initialScoreOf,
   isDifficultyKey,
+  medalFor,
+  medalThresholds,
   normalizeCategories,
   paperBlockedReason,
   parseCategorySchedules,
@@ -2566,14 +2568,19 @@ async function certificatesExport() {
       ? teamCategory(result.attempt.team.grade, contestCategories(contest))
       : null;
   };
-  const ranked = new Map<string, number>();
+  const rankedScores = new Map<string, number[]>();
   for (const result of results) {
     const category = categoryOf(result);
     if (category && result.rankPosition !== null) {
       const key = `${result.attempt.team.group.contestId}|${category}`;
-      ranked.set(key, (ranked.get(key) ?? 0) + 1);
+      const scores = rankedScores.get(key) ?? [];
+      scores.push(result.totalScore);
+      rankedScores.set(key, scores);
     }
   }
+  const thresholds = new Map(
+    [...rankedScores].map(([key, scores]) => [key, medalThresholds(scores)]),
+  );
 
   const certificates = [];
   for (const result of results) {
@@ -2604,7 +2611,14 @@ async function certificatesExport() {
       questions: contest.tasks.filter((task) => task.category === category)
         .length,
       rank: result.rankPosition,
-      rankOf: ranked.get(`${contest.id}|${category}`) ?? null,
+      rankOf: rankedScores.get(`${contest.id}|${category}`)?.length ?? null,
+      medal:
+        result.rankPosition === null
+          ? "participation"
+          : medalFor(
+              result.totalScore,
+              thresholds.get(`${contest.id}|${category}`) ?? [],
+            ),
     });
   }
 

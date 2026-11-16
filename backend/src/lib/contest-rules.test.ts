@@ -10,6 +10,8 @@ import {
   defaultContestScoring,
   gradesForCategories,
   groupCategories,
+  medalFor,
+  medalThresholds,
   initialScoreOf,
   isDifficultyKey,
   normalizeCategories,
@@ -314,4 +316,31 @@ test("el equipo rinde la categoría de su curso, o la única del desafío si no 
   assert.equal(teamCategory(null, ["Jucumari"]), "Jucumari");
   assert.equal(teamCategory(null, ["Capibara", "Titi"]), null);
   assert.equal(teamCategory("S5", ["Capibara", "Titi"]), null);
+});
+
+test("las medallas se reparten por porcentaje del puntaje, con empates juntos", () => {
+  const scores = Array.from({ length: 20 }, (_, index) => 200 - index * 10);
+  const thresholds = medalThresholds(scores);
+  const medals = scores.map((score) => medalFor(score, thresholds));
+  assert.deepEqual(medals.slice(0, 10), [
+    "gold",
+    "silver",
+    "silver",
+    "bronze",
+    "bronze",
+    "bronze",
+    "honor",
+    "honor",
+    "honor",
+    "honor",
+  ]);
+  assert.ok(medals.slice(10).every((medal) => medal === "participation"));
+
+  const tied = [100, 100, 100, ...Array.from({ length: 17 }, () => 50)];
+  const tiedThresholds = medalThresholds(tied);
+  assert.equal(medalFor(100, tiedThresholds), "gold");
+  assert.equal(medalFor(50, tiedThresholds), "participation");
+  assert.equal(medalFor(0, medalThresholds(Array(20).fill(0))), "participation");
+  assert.deepEqual(medalThresholds([90, 80, 70]), []);
+  assert.equal(medalFor(90, medalThresholds([90, 80, 70])), "participation");
 });

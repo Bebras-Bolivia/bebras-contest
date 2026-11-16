@@ -536,3 +536,48 @@ export const PAPER_BLOCKED_INTERACTIVE =
 export function paperBlockedReason(answerTypes: string[]) {
   return answerTypes.includes("interactive") ? PAPER_BLOCKED_INTERACTIVE : null;
 }
+
+export const CERTIFICATE_MEDALS = [
+  "gold",
+  "silver",
+  "bronze",
+  "honor",
+  "participation",
+] as const;
+
+export type CertificateMedal = (typeof CERTIFICATE_MEDALS)[number];
+
+export const MEDAL_CUTS: Array<[CertificateMedal, number]> = [
+  ["gold", 0.05],
+  ["silver", 0.15],
+  ["bronze", 0.3],
+  ["honor", 0.5],
+];
+
+export const MEDAL_MIN_PARTICIPANTS = 10;
+
+export function medalThresholds(scores: number[]) {
+  if (scores.length < MEDAL_MIN_PARTICIPANTS) return [];
+  const sorted = [...scores].sort((left, right) => right - left);
+  return MEDAL_CUTS.map(([medal, share]) => {
+    const target = sorted.length * share;
+    const boundary = sorted[Math.ceil(target) - 1];
+    const above = sorted.filter((score) => score > boundary);
+    const withTies = sorted.filter((score) => score >= boundary).length;
+    const dropTies =
+      above.length > 0 &&
+      Math.abs(above.length - target) < Math.abs(withTies - target);
+    return { medal, minScore: dropTies ? above[above.length - 1] : boundary };
+  });
+}
+
+export function medalFor(
+  score: number,
+  thresholds: ReturnType<typeof medalThresholds>,
+): CertificateMedal {
+  if (score <= 0) return "participation";
+  return (
+    thresholds.find((threshold) => score >= threshold.minScore)?.medal ??
+    "participation"
+  );
+}
