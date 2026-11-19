@@ -264,6 +264,12 @@ export function removeTeam(teamId: string) {
   });
 }
 
+export function resetAttempt(teamId: string) {
+  return request<null>(`/api/teams/${teamId}/reset-attempt`, {
+    method: "POST",
+  });
+}
+
 export type GroupResultTeam = GroupTeam & {
   category: string | null;
   progress: "not_started" | "in_progress" | "finished";

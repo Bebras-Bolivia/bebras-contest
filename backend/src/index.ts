@@ -7167,6 +7167,59 @@ app.delete("/api/teams/:id/paper", async (req, res) => {
   res.status(204).send();
 });
 
+app.post("/api/teams/:id/reset-attempt", async (req, res) => {
+  if (req.user?.role !== "admin") {
+    res.status(403).json({ message: "Solo un administrador puede reiniciar un intento." });
+    return;
+  }
+
+  const team = await prisma.team.findUnique({
+    where: { id: req.params.id },
+    include: {
+      attempt: { select: { id: true, status: true, mode: true } },
+      group: { select: { contestId: true, contest: { select: { consolidatedAt: true } } } },
+    },
+  });
+
+  if (!team || !team.attempt) {
+    res.status(404).json({ message: "Participante no encontrado." });
+    return;
+  }
+
+  if (team.attempt.mode === "paper") {
+    res.status(409).json({ message: "Este estudiante rindió en papel: quita su hoja para reiniciarlo." });
+    return;
+  }
+
+  if (team.attempt.status === "pending") {
+    res.status(409).json({ message: "Este estudiante todavía no empezó el desafío." });
+    return;
+  }
+
+  const attemptId = team.attempt.id;
+  const now = currentDate().toISOString();
+  await db().batch([
+    db().prepare('DELETE FROM "AttemptAnswer" WHERE "attemptId" = ?').bind(attemptId),
+    db().prepare('DELETE FROM "Result" WHERE "attemptId" = ?').bind(attemptId),
+    db().prepare('DELETE FROM "TestTrace" WHERE "attemptId" = ?').bind(attemptId),
+    db()
+      .prepare(
+        `UPDATE "Attempt" SET "status" = 'pending', "startedAt" = NULL, "endsAt" = NULL,
+          "finishedAt" = NULL, "updatedAt" = ?
+        WHERE "id" = ?`,
+      )
+      .bind(now, attemptId),
+    db()
+      .prepare('UPDATE "Team" SET "sessionToken" = NULL, "sessionSeenAt" = NULL, "updatedAt" = ? WHERE "id" = ?')
+      .bind(now, team.id),
+  ]);
+  if (team.group.contest.consolidatedAt) {
+    await recomputeRanking(team.group.contestId);
+  }
+
+  res.status(204).send();
+});
+
 app.get("/api/groups/:id/roster-template", async (req, res) => {
   const group = await prisma.contestGroup.findUnique({
     where: { id: String(req.params.id) },

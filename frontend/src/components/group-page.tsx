@@ -16,6 +16,7 @@ import {
   LinkIcon,
   LoaderCircleIcon,
   PencilIcon,
+  RotateCcwIcon,
   PrinterIcon,
   XIcon,
   UploadIcon,
@@ -46,6 +47,7 @@ import {
   removeGroup,
   renameGroup,
   removeTeam,
+  resetAttempt,
   updateTeam,
   type GroupResultTask,
   type GroupResultTeam,
@@ -938,6 +940,8 @@ function StudentsTab({
   const [downloadingCodes, setDownloadingCodes] = useState(false);
   const [copiedKey, flashCopied] = useCopiedFlash();
   const [removing, setRemoving] = useState<GroupResultTeam | null>(null);
+  const [resetting, setResetting] = useState<GroupResultTeam | null>(null);
+  const [isAdmin] = useState(() => getUser()?.role === "admin");
   const [importing, setImporting] = useState(false);
   const [roster, setRoster] = useState<{
     result?: RosterImportResult;
@@ -1277,6 +1281,20 @@ function StudentsTab({
                         >
                           <PencilIcon />
                         </Button>
+                        {isAdmin &&
+                          !team.paper &&
+                          team.progress !== "not_started" && (
+                            <Button
+                              type="button"
+                              size="icon-sm"
+                              variant="ghost"
+                              title="Reiniciar intento"
+                              aria-label={`Reiniciar el intento de ${teamName(team)}`}
+                              onClick={() => setResetting(team)}
+                            >
+                              <RotateCcwIcon />
+                            </Button>
+                          )}
                         {registrationOpen &&
                           team.progress === "not_started" && (
                             <Button
@@ -1357,6 +1375,47 @@ function StudentsTab({
               }}
             >
               Quitar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={resetting !== null}
+        onOpenChange={(open) => {
+          if (!open) setResetting(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              ¿Reiniciar el intento de {resetting ? teamName(resetting) : ""}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Se borran sus respuestas y puede volver a rendir desde cero, con
+              el tiempo completo y el mismo código.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (!resetting) return;
+                void resetAttempt(resetting.id)
+                  .then(() => {
+                    toast.success("Intento reiniciado.");
+                    return onChanged();
+                  })
+                  .catch((error: unknown) =>
+                    toast.error(
+                      error instanceof Error
+                        ? error.message
+                        : "No se pudo reiniciar.",
+                    ),
+                  );
+              }}
+            >
+              Reiniciar
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
