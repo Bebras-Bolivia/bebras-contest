@@ -1662,6 +1662,44 @@ app.get("/api/auth/me", requireAuth, async (req, res) => {
   });
 });
 
+app.get("/api/auth/me/certificates", requireAuth, async (req, res) => {
+  const { teachers, schools } = await staffCertificates();
+  const own = teachers.filter((teacher) => teacher.teacherId === req.user!.id);
+  if (own.length === 0) {
+    res.json({ certificates: [] });
+    return;
+  }
+  const contests = await prisma.contest.findMany({
+    where: { id: { in: [...new Set(own.map((teacher) => teacher.contestId))] } },
+    select: { id: true, title: true },
+  });
+  const titleOf = new Map(contests.map((contest) => [contest.id, contest.title]));
+  const schoolByCode = new Map(schools.map((school) => [school.code, school]));
+  res.json({
+    certificates: own.flatMap((teacher) => [
+      {
+        kind: "teacher",
+        code: teacher.code,
+        title: teacher.name,
+        contest: titleOf.get(teacher.contestId) ?? "",
+      },
+      ...teacher.schoolCodes.flatMap((code) => {
+        const school = schoolByCode.get(code);
+        return school
+          ? [
+              {
+                kind: "school",
+                code,
+                title: school.school,
+                contest: titleOf.get(teacher.contestId) ?? "",
+              },
+            ]
+          : [];
+      }),
+    ]),
+  });
+});
+
 const OWN_DOCUMENT_FIELDS = {
   letter: "letterFilename",
   idFront: "idFrontFilename",
@@ -2384,6 +2422,9 @@ async function groupOrigins(groups: OriginGroup[]) {
     const town = place ? townName(place.sec) : null;
     return {
       school: source.schoolName ? titleCase(source.schoolName) : null,
+      schoolKey:
+        source.schoolCodUe ||
+        (source.schoolName ? normalizeHeader(source.schoolName) : null),
       department: department?.slug ?? null,
       place: department
         ? town && normalizeHeader(town) !== normalizeHeader(department.name)
@@ -2622,6 +2663,8 @@ async function certificatesExport() {
     });
   }
 
+  const staff = await staffCertificates();
+
   return {
     version: 1,
     generatedAt: currentDate().toISOString(),
@@ -2635,7 +2678,173 @@ async function certificatesExport() {
       resultsPublishedAt: contest.resultsPublishedAt!.toISOString(),
     })),
     certificates,
+    teachers: staff.teachers,
+    schools: staff.schools,
   };
+}
+
+const CERTIFICATE_SALT_KEY = "certificatesCodeSalt";
+const STAFF_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const STAFF_CODE_LENGTH = 10;
+
+async function certificateSalt() {
+  const stored = await readSiteSetting(CERTIFICATE_SALT_KEY);
+  if (stored) return stored;
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  const value = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  await prisma.siteSetting.upsert({
+    where: { key: CERTIFICATE_SALT_KEY },
+    create: { key: CERTIFICATE_SALT_KEY, value },
+    update: {},
+  });
+  return (await readSiteSetting(CERTIFICATE_SALT_KEY)) ?? value;
+}
+
+async function staffCodeMaker() {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(await certificateSalt()),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  return async (kind: "teacher" | "school", contestId: string, id: string) => {
+    const bytes = new Uint8Array(
+      await crypto.subtle.sign(
+        "HMAC",
+        key,
+        new TextEncoder().encode(`${kind}|${contestId}|${id}`),
+      ),
+    );
+    return Array.from(
+      bytes.slice(0, STAFF_CODE_LENGTH),
+      (byte) => STAFF_CODE_ALPHABET[byte % STAFF_CODE_ALPHABET.length],
+    ).join("");
+  };
+}
+
+type StaffSchool = {
+  code: string;
+  contestId: string;
+  school: string;
+  place: string | null;
+  department: string | null;
+  students: number;
+  teachers: number;
+};
+
+type StaffTeacher = {
+  code: string;
+  contestId: string;
+  teacherId: number;
+  name: string;
+  schools: string[];
+  place: string | null;
+  department: string | null;
+  students: number;
+  schoolCodes: string[];
+};
+
+/** Maestros y colegios con al menos un estudiante que rindió un desafío con resultados publicados. */
+async function staffCertificates() {
+  const contestFilter = {
+    isPractice: false,
+    isTest: false,
+    trashedAt: null,
+    publishedAt: { not: null },
+    resultsPublishedAt: { not: null },
+  };
+  const teams = await prisma.team.findMany({
+    where: {
+      attempt: { startedAt: { not: null } },
+      group: { createdById: { not: null }, contest: contestFilter },
+    },
+    select: {
+      participationMode: true,
+      memberTwoFirstName: true,
+      group: { select: { createdById: true, schoolId: true, contestId: true } },
+    },
+  });
+  if (teams.length === 0) return { teachers: [], schools: [] };
+
+  const originOf = await groupOrigins(teams.map((team) => team.group));
+  const teacherIds = [...new Set(teams.map((team) => team.group.createdById!))];
+  const users = await prisma.user.findMany({
+    where: { id: { in: teacherIds }, role: "maestro" },
+    select: { id: true, name: true, firstName: true, lastName: true },
+  });
+  const nameOf = new Map(
+    users.map((user) => [
+      user.id,
+      formatPersonName(
+        fullName(user.firstName ?? "", user.lastName) || user.name || "",
+      ),
+    ]),
+  );
+
+  const teachers = new Map<string, Omit<StaffTeacher, "code" | "schoolCodes"> & { schoolKeys: Set<string> }>();
+  const schools = new Map<string, Omit<StaffSchool, "code" | "teachers"> & { schoolKey: string; teacherIds: Set<number> }>();
+  for (const team of teams) {
+    const { contestId, createdById } = team.group;
+    const name = nameOf.get(createdById!);
+    if (!name) continue;
+    const students =
+      team.participationMode === "pareja" && team.memberTwoFirstName ? 2 : 1;
+    const origin = originOf(team.group);
+
+    const teacherKey = `${contestId}|${createdById}`;
+    const teacher = teachers.get(teacherKey) ?? {
+      contestId,
+      teacherId: createdById!,
+      name,
+      schools: [],
+      place: origin?.place ?? null,
+      department: origin?.department ?? null,
+      students: 0,
+      schoolKeys: new Set<string>(),
+    };
+    teacher.students += students;
+    if (origin?.school && origin.schoolKey && !teacher.schoolKeys.has(origin.schoolKey)) {
+      teacher.schoolKeys.add(origin.schoolKey);
+      teacher.schools.push(origin.school);
+    }
+    teachers.set(teacherKey, teacher);
+
+    if (origin?.school && origin.schoolKey) {
+      const schoolKey = `${contestId}|${origin.schoolKey}`;
+      const school = schools.get(schoolKey) ?? {
+        contestId,
+        schoolKey: origin.schoolKey,
+        school: origin.school,
+        place: origin.place,
+        department: origin.department,
+        students: 0,
+        teacherIds: new Set<number>(),
+      };
+      school.students += students;
+      school.teacherIds.add(createdById!);
+      schools.set(schoolKey, school);
+    }
+  }
+
+  const codeOf = await staffCodeMaker();
+  const schoolList: StaffSchool[] = await Promise.all(
+    [...schools.values()].map(async ({ schoolKey, teacherIds: ids, ...school }) => ({
+      ...school,
+      teachers: ids.size,
+      code: await codeOf("school", school.contestId, schoolKey),
+    })),
+  );
+  const teacherList: StaffTeacher[] = await Promise.all(
+    [...teachers.values()].map(async ({ schoolKeys, ...teacher }) => ({
+      ...teacher,
+      code: await codeOf("teacher", teacher.contestId, String(teacher.teacherId)),
+      schoolCodes: await Promise.all(
+        [...schoolKeys].map((key) => codeOf("school", teacher.contestId, key)),
+      ),
+    })),
+  );
+  return { teachers: teacherList, schools: schoolList };
 }
 
 function sameSecret(given: string, expected: string) {

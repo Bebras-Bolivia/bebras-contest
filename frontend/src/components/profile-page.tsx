@@ -58,6 +58,7 @@ import {
 import { openMyDocument, openMySchoolLetter } from "@/lib/users-api";
 import { SchoolPicker, type SchoolValue } from "@/components/school-picker";
 import { ProfileSkeleton } from "@/components/page-skeletons";
+import { MyCertificates } from "@/components/my-certificates";
 
 type ProfileDocuments = {
   institutionType: "school" | "homeschool";
@@ -562,6 +563,8 @@ export function ProfilePage() {
           />
         </section>
       )}
+
+      {isMaestro && profile.status === "approved" ? <MyCertificates /> : null}
 
       <section
         className="flex flex-col gap-3 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-300 motion-safe:fill-mode-both"
