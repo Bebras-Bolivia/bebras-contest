@@ -321,7 +321,7 @@ function InfoSiteSection() {
             type="url"
             value={value}
             disabled={!loaded || saving}
-            placeholder="https://bebras.bo"
+            placeholder="https://bebras.org.bo"
             aria-label="Enlace al sitio informativo"
             aria-invalid={Boolean(error)}
             className="sm:flex-1"

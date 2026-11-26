@@ -1663,10 +1663,12 @@ app.get("/api/auth/me", requireAuth, async (req, res) => {
 });
 
 app.get("/api/auth/me/certificates", requireAuth, async (req, res) => {
+  await releaseDueResults();
   const { teachers, schools } = await staffCertificates();
   const own = teachers.filter((teacher) => teacher.teacherId === req.user!.id);
+  const siteUrl = (await readSiteSetting(INFO_SITE_KEY)) ?? "https://bebras.org.bo";
   if (own.length === 0) {
-    res.json({ certificates: [] });
+    res.json({ siteUrl, certificates: [] });
     return;
   }
   const contests = await prisma.contest.findMany({
@@ -1676,11 +1678,14 @@ app.get("/api/auth/me/certificates", requireAuth, async (req, res) => {
   const titleOf = new Map(contests.map((contest) => [contest.id, contest.title]));
   const schoolByCode = new Map(schools.map((school) => [school.code, school]));
   res.json({
+    siteUrl,
     certificates: own.flatMap((teacher) => [
       {
         kind: "teacher",
         code: teacher.code,
         title: teacher.name,
+        students: teacher.students,
+        rosterCode: teacher.rosterCode,
         contest: titleOf.get(teacher.contestId) ?? "",
       },
       ...teacher.schoolCodes.flatMap((code) => {
@@ -2624,6 +2629,7 @@ async function certificatesExport() {
   );
 
   const certificates = [];
+  const studentCodes = new Map<string, string[]>();
   for (const result of results) {
     const contest = contestById.get(result.attempt.team.group.contestId);
     const category = categoryOf(result);
@@ -2635,6 +2641,10 @@ async function certificatesExport() {
     ];
     if (team.participationMode === "pareja" && team.memberTwoFirstName) {
       participants.push(fullName(team.memberTwoFirstName, team.memberTwoLastName));
+    }
+    if (team.group.createdById !== null) {
+      const key = `${contest.id}|${team.group.createdById}`;
+      studentCodes.set(key, [...(studentCodes.get(key) ?? []), team.personalCode]);
     }
     certificates.push({
       code: team.personalCode,
@@ -2678,7 +2688,10 @@ async function certificatesExport() {
       resultsPublishedAt: contest.resultsPublishedAt!.toISOString(),
     })),
     certificates,
-    teachers: staff.teachers,
+    teachers: staff.teachers.map((teacher) => ({
+      ...teacher,
+      studentCodes: studentCodes.get(`${teacher.contestId}|${teacher.teacherId}`) ?? [],
+    })),
     schools: staff.schools,
   };
 }
@@ -2708,7 +2721,7 @@ async function staffCodeMaker() {
     false,
     ["sign"],
   );
-  return async (kind: "teacher" | "school", contestId: string, id: string) => {
+  return async (kind: "teacher" | "school" | "roster", contestId: string, id: string) => {
     const bytes = new Uint8Array(
       await crypto.subtle.sign(
         "HMAC",
@@ -2742,6 +2755,7 @@ type StaffTeacher = {
   place: string | null;
   department: string | null;
   students: number;
+  rosterCode: string;
   schoolCodes: string[];
 };
 
@@ -2782,7 +2796,7 @@ async function staffCertificates() {
     ]),
   );
 
-  const teachers = new Map<string, Omit<StaffTeacher, "code" | "schoolCodes"> & { schoolKeys: Set<string> }>();
+  const teachers = new Map<string, Omit<StaffTeacher, "code" | "schoolCodes" | "rosterCode"> & { schoolKeys: Set<string> }>();
   const schools = new Map<string, Omit<StaffSchool, "code" | "teachers"> & { schoolKey: string; teacherIds: Set<number> }>();
   for (const team of teams) {
     const { contestId, createdById } = team.group;
@@ -2839,6 +2853,7 @@ async function staffCertificates() {
     [...teachers.values()].map(async ({ schoolKeys, ...teacher }) => ({
       ...teacher,
       code: await codeOf("teacher", teacher.contestId, String(teacher.teacherId)),
+      rosterCode: await codeOf("roster", teacher.contestId, String(teacher.teacherId)),
       schoolCodes: await Promise.all(
         [...schoolKeys].map((key) => codeOf("school", teacher.contestId, key)),
       ),
@@ -3320,13 +3335,16 @@ app.put("/api/admin/site-settings", async (req, res) => {
   if (raw) {
     try {
       const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
-      if (!["http:", "https:"].includes(url.protocol) || !url.hostname.includes(".")) {
+      if (
+        !["http:", "https:"].includes(url.protocol) ||
+        !(url.hostname.includes(".") || url.hostname === "localhost")
+      ) {
         throw new Error();
       }
       value = url.toString();
     } catch {
       res.status(400).json({
-        message: "Ese enlace no es válido. Ejemplo: https://bebras.bo",
+        message: "Ese enlace no es válido. Ejemplo: https://bebras.org.bo",
         field: "infoSiteUrl",
       });
       return;
