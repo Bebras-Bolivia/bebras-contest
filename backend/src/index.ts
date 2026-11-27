@@ -20,7 +20,13 @@ import { favoriteContestId, purgeExpiredContests, registerContestLifecycle } fro
 import { parseJsonValue } from "./lib/json";
 import { allowedCorsOrigin } from "./lib/cors";
 import { cleanName, nameKey, normalizeHeader } from "./lib/text";
-import { DEPARTMENTS, placeLabel, titleCase, townName } from "./lib/places";
+import {
+  DEPARTMENTS,
+  departmentOf,
+  placeLabel,
+  titleCase,
+  townName,
+} from "./lib/places";
 import {
   BEBRAS_CATEGORIES,
   SCHOOL_GRADES,
@@ -1636,14 +1642,14 @@ app.get("/api/auth/me", requireAuth, async (req, res) => {
         select: { dep: true, sec: true },
       })
     : null;
-  const department = DEPARTMENTS[catalog?.dep ?? user.department ?? ""];
+  const department = departmentOf(catalog?.dep ?? user.department);
 
   res.json({
     id: user.id,
     email: user.email,
     place: placeLabel(
       catalog?.dep ?? user.department,
-      catalog ? townName(catalog.sec) : (user.city ?? ""),
+      townName(catalog?.sec ?? user.city ?? ""),
     ),
     departmentSlug: department?.slug ?? null,
     name: user.name === null ? null : formatPersonName(user.name),
@@ -2398,7 +2404,7 @@ async function groupOrigins(groups: OriginGroup[]) {
     }),
     prisma.teacherSchool.findMany({
       where: { id: { in: schoolIds } },
-      select: { id: true, schoolName: true, schoolCodUe: true },
+      select: { id: true, userId: true, schoolName: true, schoolCodUe: true },
     }),
   ]);
   const places = await prisma.school.findMany({
@@ -2418,12 +2424,12 @@ async function groupOrigins(groups: OriginGroup[]) {
     department?: string | null;
     city?: string | null;
   }) => {
-    const place = source.schoolCodUe
-      ? placeOf.get(source.schoolCodUe)
-      : source.department
+    const place =
+      (source.schoolCodUe ? placeOf.get(source.schoolCodUe) : undefined) ??
+      (source.department
         ? { dep: source.department, sec: source.city ?? "" }
-        : undefined;
-    const department = place ? DEPARTMENTS[place.dep] : undefined;
+        : undefined);
+    const department = place ? departmentOf(place.dep) : undefined;
     const town = place ? townName(place.sec) : null;
     return {
       school: source.schoolName ? titleCase(source.schoolName) : null,
@@ -2439,8 +2445,18 @@ async function groupOrigins(groups: OriginGroup[]) {
     };
   };
   const ownerOrigin = new Map(owners.map((owner) => [owner.id, originOf(owner)]));
+  const ownerOf = new Map(owners.map((owner) => [owner.id, owner]));
   const schoolOrigin = new Map(
-    extraSchools.map((school) => [school.id, originOf(school)]),
+    extraSchools.map((school) => {
+      const origin = originOf(school);
+      const owner = ownerOf.get(school.userId);
+      if (origin.department || !owner) return [school.id, origin];
+      const fallback = originOf(owner);
+      return [
+        school.id,
+        { ...origin, department: fallback.department, place: fallback.place },
+      ];
+    }),
   );
   return (group: OriginGroup) =>
     (group.schoolId ? schoolOrigin.get(group.schoolId) : undefined) ??

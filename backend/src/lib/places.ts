@@ -13,6 +13,19 @@ export const DEPARTMENTS: Record<string, { name: string; slug: string }> = {
   PANDO: { name: "Pando", slug: "pando" },
 };
 
+const DEPARTMENT_ALIASES: Record<string, string> = { sucre: "CHUQUISACA" };
+
+export function departmentOf(value: string | null | undefined) {
+  if (!value) return undefined;
+  const key = normalizeHeader(value);
+  return Object.entries(DEPARTMENTS).find(
+    ([code, department]) =>
+      normalizeHeader(code) === key ||
+      normalizeHeader(department.name) === key ||
+      DEPARTMENT_ALIASES[key] === code,
+  )?.[1];
+}
+
 export const MINOR_WORDS = new Set([
   "de",
   "del",
@@ -39,8 +52,8 @@ export function titleCase(value: string) {
 
 /** «Yacuiba, Tarija»; si la ciudad es la capital, solo el departamento. */
 export function placeLabel(dep: string | null | undefined, town: string) {
-  const department = DEPARTMENTS[dep ?? ""];
-  const city = town.trim();
+  const department = departmentOf(dep);
+  const city = /\p{L}/u.test(town) ? town.trim() : "";
   if (!department) return city || null;
   return city && normalizeHeader(city) !== normalizeHeader(department.name)
     ? `${city}, ${department.name}`
@@ -50,5 +63,6 @@ export function placeLabel(dep: string | null | undefined, town: string) {
 /** «CAPITAL (COCHABAMBA)» es la ciudad de Cochabamba. */
 export function townName(sec: string) {
   const capital = /^capital\s*\((.+)\)$/i.exec(sec.trim());
-  return titleCase(capital ? capital[1] : sec);
+  const name = capital ? capital[1] : sec;
+  return /\p{L}/u.test(name) ? titleCase(name) : "";
 }
