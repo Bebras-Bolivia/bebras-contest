@@ -2465,8 +2465,7 @@ async function groupOrigins(groups: OriginGroup[]) {
 
 app.get("/api/public-ranking", async (_req, res) => {
   await releaseDueResults();
-  const now = currentDate();
-  const contests = await prisma.contest.findMany({
+  const visible = await prisma.contest.findMany({
     where: {
       publishedAt: { not: null },
       isPractice: false,
@@ -2479,14 +2478,7 @@ app.get("/api/public-ranking", async (_req, res) => {
       id: true,
       title: true,
       categories: true,
-      endsAt: true,
-      resultsAt: true,
-      resultsUntil: true,
     },
-  });
-  const visible = contests.filter((contest) => {
-    const { until } = resultsWindow(contest);
-    return Boolean(until && now < until);
   });
 
   const ranking = [];
