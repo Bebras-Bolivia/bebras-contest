@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarClockIcon,
   CircleCheckIcon,
@@ -24,6 +24,7 @@ import { CategoryLogo, categoryColor } from "@/components/category-logo";
 import { cn } from "@/lib/utils";
 
 const COUNT_KEY = "portada:desafios";
+const REFRESH_MS = 30_000;
 
 type PublicContest = {
   id: string;
@@ -31,7 +32,6 @@ type PublicContest = {
   categories: string[];
   schedules?: Record<string, { startsAt: string; endsAt: string }>;
   durationMinutes: number;
-  participants: number;
   isTest?: boolean;
   linked?: boolean;
   registrationStartsAt: string | null;
@@ -98,6 +98,14 @@ function phaseOf(contest: PublicContest, now: number): Phase | null {
     default:
       return null;
   }
+}
+
+function needsRefresh(contests: PublicContest[] | null, now: number) {
+  if (!contests) return true;
+  return contests.some((contest) => {
+    const phase = phaseOf(contest, now);
+    return phase !== null && phase !== "resultados";
+  });
 }
 
 const dateFormatter = new Intl.DateTimeFormat("es-BO", {
@@ -190,7 +198,11 @@ export function LiveContests() {
   const [now, setNow] = useState(() => Date.now());
   const [expected] = useState(() => Math.min(rememberedCount(COUNT_KEY, 1), 4));
 
+  const latestContests = useRef<PublicContest[] | null>(null);
+  const lastRefresh = useRef(0);
+
   const refreshContests = useCallback(() => {
+    lastRefresh.current = Date.now();
     return Promise.resolve(readTrialSession() ? authorizationHeaders() : {})
       .then((headers) =>
         fetch(`${API_BASE_URL}/api/public-contests`, { headers }),
@@ -202,6 +214,7 @@ export function LiveContests() {
         return response.json() as Promise<PublicContest[]>;
       })
       .then((data) => {
+        latestContests.current = data;
         setContests(data);
         setFailed(false);
       })
@@ -215,11 +228,26 @@ export function LiveContests() {
 
     // Respaldo para cambios manuales de horario o estado desde el panel.
     const refreshTimer = window.setInterval(() => {
-      void refreshContests();
-    }, 30_000);
+      if (
+        document.visibilityState !== "hidden" &&
+        needsRefresh(latestContests.current, Date.now())
+      ) {
+        void refreshContests();
+      }
+    }, REFRESH_MS);
+    const refreshWhenVisible = () => {
+      if (
+        document.visibilityState === "visible" &&
+        Date.now() - lastRefresh.current >= REFRESH_MS
+      ) {
+        void refreshContests();
+      }
+    };
+    document.addEventListener("visibilitychange", refreshWhenVisible);
 
     return () => {
       window.clearInterval(refreshTimer);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [refreshContests]);
 

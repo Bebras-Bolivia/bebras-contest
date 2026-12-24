@@ -2308,25 +2308,6 @@ app.get("/api/public-contests", async (req, res) => {
     },
   });
 
-  const enrolled = await prisma.team.findMany({
-    where: {
-      group: {
-        contestId: {
-          in: contests.filter((contest) => !contest.isTest).map((contest) => contest.id),
-        },
-      },
-    },
-    select: { participationMode: true, group: { select: { contestId: true } } },
-  });
-  const participantsOf = new Map<string, number>();
-  for (const team of enrolled) {
-    participantsOf.set(
-      team.group.contestId,
-      (participantsOf.get(team.group.contestId) ?? 0) +
-        (team.participationMode === "pareja" ? 2 : 1),
-    );
-  }
-
   res.json(
     contests.map((contest) => {
       const { state, isOpen } = computeContestState(contest);
@@ -2334,7 +2315,6 @@ app.get("/api/public-contests", async (req, res) => {
       return {
         isTest: contest.isTest,
         linked: Boolean(contest.linkedContestId),
-        participants: participantsOf.get(contest.id) ?? 0,
         resultsAt: window.from?.toISOString() ?? null,
         resultsUntil: window.until?.toISOString() ?? null,
         id: contest.id,
@@ -2372,6 +2352,8 @@ function publicName(first: string, last: string | null) {
 }
 
 const PUBLIC_RANKING_SIZE = 10;
+const PUBLIC_RANKING_TTL_MS = 5 * 60 * 1000;
+let publicRankingCache: { key: string; expiresAt: number; body: unknown[] } | null = null;
 
 type OriginGroup = { createdById: number | null; schoolId?: string | null };
 
@@ -2478,8 +2460,21 @@ app.get("/api/public-ranking", async (_req, res) => {
       id: true,
       title: true,
       categories: true,
+      consolidatedAt: true,
+      resultsPublishedAt: true,
     },
   });
+
+  const cacheable = !isE2E() && trialScope() === null;
+  const cacheKey = JSON.stringify(visible);
+  if (
+    cacheable &&
+    publicRankingCache?.key === cacheKey &&
+    publicRankingCache.expiresAt > Date.now()
+  ) {
+    res.json(publicRankingCache.body);
+    return;
+  }
 
   const ranking = [];
 
@@ -2543,6 +2538,13 @@ app.get("/api/public-ranking", async (_req, res) => {
     }
   }
 
+  if (cacheable) {
+    publicRankingCache = {
+      key: cacheKey,
+      expiresAt: Date.now() + PUBLIC_RANKING_TTL_MS,
+      body: ranking,
+    };
+  }
   res.json(ranking);
 });
 

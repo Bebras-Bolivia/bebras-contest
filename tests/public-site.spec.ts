@@ -29,7 +29,7 @@ test("la portada muestra los desafíos publicados y nunca los borradores", async
 
   const listed = (await request
     .get(`${API}/api/public-contests`)
-    .then((r) => r.json())) as Array<{ id: string; participants: number; state: string }>;
+    .then((r) => r.json())) as Array<{ id: string; state: string }>;
   expect(listed.some((contest) => contest.id === published.id)).toBe(true);
   expect(listed.some((contest) => contest.id === draft.id)).toBe(false);
 
