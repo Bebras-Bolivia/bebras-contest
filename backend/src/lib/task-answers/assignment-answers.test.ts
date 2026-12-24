@@ -730,7 +730,7 @@ test("public practice route rejects invalid payloads with 400 before grading or 
   const source = readFileSync(resolve(__dirname, "../../index.ts"), "utf8");
   const route = source.slice(
     source.indexOf('app.post("/api/practice/tasks/:id/check"'),
-    source.indexOf("// Banco de tareas, desafíos"),
+    source.indexOf('app.get("/api/task-images/:file"'),
   );
   type Response = {
     status: (code: number) => Response;
@@ -741,8 +741,9 @@ test("public practice route rejects invalid payloads with 400 before grading or 
   let found = true;
   new Function(
     "app",
-    "prisma",
-    "deserializeTask",
+    "loadPracticeTask",
+    "externalizeTaskImages",
+    "imageStore",
     "validateTaskAnswer",
     "answerIsCorrect",
     route,
@@ -752,8 +753,9 @@ test("public practice route rejects invalid payloads with 400 before grading or 
         handler = callback;
       },
     },
-    { taskDraft: { findFirst: async () => (found ? task() : null) } },
-    (value: unknown) => value,
+    async () => (found ? task() : null),
+    async (blocks: unknown) => blocks,
+    () => null,
     validateTaskAnswer,
     (value: PlayTask, payload: unknown) => {
       graded++;

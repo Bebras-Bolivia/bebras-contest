@@ -1,0 +1,50 @@
+name: Pruebas
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruebas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unitarias:
+    name: Unitarias (${{ matrix.grupo }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - grupo: interfaz
+            archivos: tests/*.unit.ts tests/*.test.ts
+          - grupo: respuestas
+            archivos: backend/src/lib/task-answers/*.test.ts
+          - grupo: reglas
+            archivos: backend/src/lib/*.test.ts
+          - grupo: datos
+            archivos: >-
+              backend/prisma/*.test.ts
+              scripts/cloudflare-migrations-check.test.ts
+              scripts/firebase-email-config-options.test.ts
+              scripts/firebase-migrate-users-options.test.ts
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.5
+      - name: Instalar dependencias
+        run: bun run setup
+      - name: Generar el cliente de Prisma
+        run: bun run db:generate
+      - name: Ejecutar las pruebas
+        run: bun x tsx --tsconfig "$PWD/frontend/tsconfig.json" --test ${{ matrix.archivos }}
